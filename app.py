@@ -1,13 +1,22 @@
 
+import logging
 import os
 import time
+from datetime import date
+
 import psycopg2
 import psycopg2.extras
 
-from datetime import date
-from flask import Flask, render_template, request, redirect
+from flask import Flask, g, render_template, request, redirect
 
 app = Flask(__name__)
+app.logger.setLevel(logging.INFO)
+for handler in app.logger.handlers:
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+    )
+
+app.logger.info("event=application_started")
 
 DB_HOST = os.environ.get("DB_HOST", "db")
 DB_NAME = os.environ.get("DB_NAME", "tareas_db")
@@ -61,9 +70,41 @@ def get_connection():
             intentos += 1
 
             if intentos > 10:
+                app.logger.exception(
+                    "event=database_connection_failed attempts=%s",
+                    intentos,
+                )
                 raise
 
+            app.logger.warning(
+                "event=database_connection_retry attempt=%s max_attempts=10",
+                intentos,
+            )
             time.sleep(2)
+
+
+@app.before_request
+def iniciar_medicion_solicitud():
+    g.inicio_solicitud = time.perf_counter()
+
+
+@app.after_request
+def registrar_solicitud(response):
+    duracion_ms = (time.perf_counter() - g.inicio_solicitud) * 1000
+    nivel = (
+        logging.ERROR if response.status_code >= 500
+        else logging.WARNING if response.status_code >= 400
+        else logging.INFO
+    )
+    app.logger.log(
+        nivel,
+        "event=http_request method=%s path=%s status=%s duration_ms=%.2f",
+        request.method,
+        request.path,
+        response.status_code,
+        duracion_ms,
+    )
+    return response
 
 
 @app.route("/")
