@@ -169,6 +169,26 @@ La suite actual (22 pruebas) se organiza en tres categorías:
 - **Pruebas de integración** (`tests/test_integracion.py`, 1 prueba): simulan un flujo completo a través de la aplicación Flask (crear → listar → editar → eliminar una tarea) usando el cliente de pruebas de Flask y la base de datos falsa.
 - **Pruebas de regresión del CRUD** (`tests/test_crud.py`, 13 pruebas): cubren las rutas existentes (crear, listar, editar, eliminar) y la validación de fecha límite (fecha de hoy válida, fecha futura válida, fecha pasada inválida, fecha vacía inválida, formato incorrecto inválido), garantizando que las nuevas funcionalidades no rompan el comportamiento previo del CRUD.
 
+## Observabilidad: logs de la aplicación
+
+La aplicación registra su inicialización, las solicitudes HTTP (método, ruta,
+código de respuesta y duración) y los reintentos o fallos de conexión a la base
+de datos. Cada entrada incluye fecha y hora, nivel de severidad y descripción.
+No se registran los datos enviados en los formularios.
+
+Los logs se envían a la salida del contenedor y se pueden consultar en tiempo
+real con:
+
+```powershell
+docker compose logs -f web
+```
+
+Para consultar los logs sin seguimiento en tiempo real:
+
+```powershell
+docker compose logs web
+```
+
 ## Integración y Entrega Continua (CI/CD)
 
 ### CI — `.github/workflows/ci.yml` ("Pruebas")
