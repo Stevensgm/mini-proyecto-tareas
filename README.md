@@ -72,6 +72,26 @@ docker compose down
 
 No se requiere instalar Python ni ninguna otra dependencia; Docker Compose se encarga de ejecutar todo.
 
+## Observabilidad: logs de la aplicación
+
+La aplicación registra su inicialización, las solicitudes HTTP (método, ruta,
+código de respuesta y duración) y los reintentos o fallos de conexión a la base
+de datos. Cada entrada incluye fecha y hora, nivel de severidad y descripción.
+No se registran los datos enviados en los formularios.
+
+Los logs se envían a la salida del contenedor y se pueden consultar en tiempo
+real con:
+
+```powershell
+docker compose logs -f web
+```
+
+Para consultar los logs sin seguimiento en tiempo real:
+
+```powershell
+docker compose logs web
+```
+
 ## Git y trabajo colaborativo
 
 Cada integrante trabajó en su propia rama (feature/...), con commits descriptivos de su avance, y abrió un Pull Request hacia main, revisado y aprobado por otro compañero del equipo antes de mergear.
