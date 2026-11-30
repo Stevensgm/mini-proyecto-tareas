@@ -1,0 +1,9 @@
+# CVE-2025-47273: Path Traversal Vulnerability en setuptools PackageIndex.
+# Hallazgo documentado y aceptado: corresponde a la copia interna vendorizada
+# de setuptools dentro de pip (pip/_vendor/setuptools), usada solo internamente
+# por pip para resolver paquetes durante "pip install". No es una dependencia
+# directa de la aplicacion (nuestro setuptools en site-packages ya esta
+# actualizado y sin hallazgos) ni se expone en tiempo de ejecucion de la app.
+# Se dejara de reportar automaticamente cuando pip publique una nueva version
+# con su copia vendorizada actualizada.
+CVE-2025-47273
