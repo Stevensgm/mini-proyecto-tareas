@@ -25,6 +25,9 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
+      - name: Configurar QEMU
+        uses: docker/setup-qemu-action@v3
+
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -40,10 +43,12 @@ jobs:
         run: |
           echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
-      - name: Construir y publicar imagen
+      - name: Construir y publicar imagen multiplataforma
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ./dockerfile
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ steps.image.outputs.name }}:latest
