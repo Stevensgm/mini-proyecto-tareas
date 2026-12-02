@@ -9,7 +9,22 @@ import psycopg2.extras
 
 from flask import Flask, g, render_template, request, redirect
 
+from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
+
 app = Flask(__name__)
+# Métricas HTTP para Prometheus
+REQUEST_COUNT = Counter(
+    "http_requests_total",
+    "Total de solicitudes HTTP",
+    ["method", "endpoint", "status"]
+)
+
+REQUEST_LATENCY = Histogram(
+    "http_request_duration_seconds",
+    "Duración de las solicitudes HTTP en segundos",
+    ["method", "endpoint"]
+)
+
 app.logger.setLevel(logging.INFO)
 for handler in app.logger.handlers:
     handler.setFormatter(
@@ -90,21 +105,45 @@ def iniciar_medicion_solicitud():
 
 @app.after_request
 def registrar_solicitud(response):
-    duracion_ms = (time.perf_counter() - g.inicio_solicitud) * 1000
+    duracion = time.perf_counter() - g.inicio_solicitud
+
     nivel = (
         logging.ERROR if response.status_code >= 500
         else logging.WARNING if response.status_code >= 400
         else logging.INFO
     )
+
+    # Registrar métricas, excepto las consultas de Prometheus
+    if request.endpoint != "metrics":
+        endpoint = request.endpoint or "unknown"
+
+        REQUEST_COUNT.labels(
+            request.method,
+            endpoint,
+            str(response.status_code)
+        ).inc()
+
+        REQUEST_LATENCY.labels(
+            request.method,
+            endpoint
+        ).observe(duracion)
+
     app.logger.log(
         nivel,
         "event=http_request method=%s path=%s status=%s duration_ms=%.2f",
         request.method,
         request.path,
         response.status_code,
-        duracion_ms,
+        duracion * 1000,
     )
+
     return response
+
+@app.route("/metrics")
+def metrics():
+    return generate_latest(), 200, {
+        "Content-Type": CONTENT_TYPE_LATEST
+    }
 
 
 @app.route("/")

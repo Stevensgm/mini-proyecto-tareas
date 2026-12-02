@@ -1,6 +1,8 @@
 services:
   web:
-    image: ghcr.io/stevensgm/mini-proyecto-tareas:latest
+    build:
+      context: .
+      dockerfile: dockerfile
     container_name: tareas-app
     ports:
       - "8080:8080"
@@ -33,9 +35,37 @@ services:
     networks:
       - tareas-network
 
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: tareas-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - web
+    networks:
+      - tareas-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: tareas-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana_datos:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - tareas-network
+
 networks:
   tareas-network:
     driver: bridge
 
 volumes:
   tareas_datos:
+  grafana_datos:
