@@ -13,7 +13,7 @@ Aplicación web desarrollada con Flask para gestionar una lista de tareas. Equip
 
 La aplicación permite gestionar tareas: crearlas, modificarlas, eliminarlas y filtrarlas por estado. Los registros se almacenan en una base de datos PostgreSQL. La interfaz es simple y funcional, no requiere de autenticación ni funcionalidades adicionales a lo requerido dentro del parcial.
 
-Este proyecto evolucionó a partir de la primera entrega (CRUD básico con Docker, Docker Compose, PostgreSQL y pruebas automatizadas) agregando, para el Segundo Parcial, dos nuevas funcionalidades y un flujo de Integración y Entrega Continua completo (CI + CD con publicación de imagen en GHCR).
+Este proyecto evolucionó a partir de la primera entrega (CRUD básico con Docker, Docker Compose, PostgreSQL y pruebas automatizadas), agregando en el Segundo Parcial dos nuevas funcionalidades y un flujo de Integración y Entrega Continua completo (CI + CD con publicación de imagen en GHCR), y en el Proyecto Final un flujo de **DevSecOps** (detección de secretos y de vulnerabilidades) y de **observabilidad** (logs, métricas y un dashboard de monitoreo).
 
 ## Tecnologías utilizadas
 
@@ -26,11 +26,15 @@ Este proyecto evolucionó a partir de la primera entrega (CRUD básico con Docke
 - pytest (pruebas automatizadas)
 - GitHub Actions (CI/CD)
 - GitHub Container Registry (GHCR)
+- Gitleaks (detección de secretos)
+- Trivy (análisis de vulnerabilidades)
+- prometheus_client, Prometheus (métricas)
+- Grafana (visualización de métricas)
 - Git y GitHub
 
 ## Arquitectura
 
-La aplicación web (`web`) y la base de datos (`db`) corren en contenedores separados, comunicados mediante una red de Docker. El contenedor `web` se construye a partir del `dockerfile` del proyecto (o se descarga ya construido desde GHCR, ver más abajo) y expone el puerto `8080`. El contenedor `db` usa la imagen oficial `postgres:16` y se inicializa con el script `db/init.sql`.
+La aplicación (`web`), la base de datos (`db`), Prometheus y Grafana corren en contenedores separados, comunicados mediante una red de Docker. El contenedor `web` se construye a partir del `dockerfile` del proyecto y expone el puerto `8080`. El contenedor `db` usa la imagen oficial `postgres:16` y se inicializa con el script `db/init.sql`. Prometheus (`monitoring/prometheus/prometheus.yml`) recolecta periódicamente las métricas que expone la aplicación en `/metrics`, y Grafana las consulta y visualiza en un dashboard.
 
 ## Funcionalidades
 
@@ -51,29 +55,51 @@ El filtrado se implementó como una función pura y aislada (`filtrar_tareas_por
 
 Cada tarea ahora exige una `fecha_limite`. Al crear o editar una tarea, el backend valida (función `validar_fecha_limite` en `app.py`) que la fecha tenga un formato válido (`AAAA-MM-DD`) y que sea igual o posterior a la fecha actual. Si la validación falla, la aplicación responde con el código HTTP `400` y el mensaje `"Fecha límite inválida. Debe ser hoy o una fecha futura."`.
 
+## Seguridad (DevSecOps)
+
+El pipeline incluye dos controles de seguridad automatizados, cada uno como un workflow independiente de GitHub Actions que corre en cada `push` y `pull_request` contra `main`.
+
+### Gitleaks — `.github/workflows/security-gitleaks.yml`
+
+Escanea el historial del repositorio en busca de secretos o credenciales (API keys, contraseñas, tokens) expuestos accidentalmente en el código. Si encuentra alguno, el job falla.
+
+### Trivy — `.github/workflows/security-trivy.yml`
+
+Construye la imagen Docker de la aplicación y la escanea con [Trivy](https://trivy.dev/) en busca de vulnerabilidades conocidas (CVEs) de severidad `HIGH` o `CRITICAL`, tanto en el sistema operativo base como en las librerías de Python, ignorando únicamente las que no tienen corrección disponible (`ignore-unfixed: true`).
+
+El primer análisis encontró 3 vulnerabilidades reales con corrección disponible (en una librería del sistema operativo y en herramientas de empaquetado de Python), corregidas actualizando esos paquetes en el `dockerfile` (`apt-get upgrade` y `pip install --upgrade pip setuptools wheel`). Un cuarto hallazgo (`CVE-2025-47273`) corresponde a una copia interna de `setuptools` que trae `pip` empaquetada (`pip/_vendor/setuptools`), que no es una dependencia directa de la aplicación ni se expone en tiempo de ejecución; en vez de ignorarlo sin explicación, se documentó y aceptó formalmente en el archivo [`.trivyignore`](./.trivyignore), que Trivy lee automáticamente.
+
+Con eso, el análisis actual termina en 0 vulnerabilidades en todos los paquetes escaneados.
+
 ## Estructura del proyecto
 
 ```
 mini-proyecto-tareas/
 ├── app.py
 ├── db/
-│   └── init.sql
+│ └── init.sql
+├── monitoring/
+│ └── prometheus/
+│ └── prometheus.yml
 ├── requirements.txt
 ├── requirements-dev.txt
 ├── dockerfile
 ├── docker-compose.yml
+├── .trivyignore
 ├── .github/
-│   └── workflows/
-│       ├── ci.yml                (CI: "Pruebas")
-│       └── docker-publish.yml    (CD: "Publicar imagen Docker en GHCR")
+│ └── workflows/
+│ ├── ci.yml (CI: "Pruebas")
+│ ├── docker-publish.yml (CD: "Publicar imagen Docker en GHCR")
+│ ├── security-gitleaks.yml (DevSecOps: "Security - Gitleaks")
+│ └── security-trivy.yml (DevSecOps: "Security - Trivy")
 ├── templates/
-│   ├── index.html
-│   └── editar.html
+│ ├── index.html
+│ └── editar.html
 ├── tests/
-│   ├── conftest.py
-│   ├── test_crud.py
-│   ├── test_integracion.py
-│   └── test_filtro_estado.py
+│ ├── conftest.py
+│ ├── test_crud.py
+│ ├── test_integracion.py
+│ └── test_filtro_estado.py
 └── README.md
 ```
 
@@ -90,10 +116,6 @@ Estas variables ya vienen definidas en `docker-compose.yml` para desarrollo loca
 
 ## Cómo ejecutar el proyecto
 
-Hay dos formas de levantar la aplicación: construyendo la imagen localmente a partir del código fuente, o usando la imagen ya publicada en GHCR por el pipeline de CD.
-
-### Opción 1 — Desde el código fuente (build local)
-
 1. Clona el repositorio:
 
 ```
@@ -101,56 +123,23 @@ git clone https://github.com/Stevensgm/mini-proyecto-tareas.git
 cd mini-proyecto-tareas
 ```
 
-2. El archivo `docker-compose.yml` del repositorio está configurado para usar la imagen publicada en GHCR (ver Opción 2). Para construir la imagen en tu propia máquina a partir del `dockerfile`, usa `docker compose` indicando el build directamente:
+2. Levanta todo el stack con un solo comando. Esto construye la imagen de la aplicación y levanta en conjunto la app, la base de datos, Prometheus y Grafana:
 
 ```
-docker compose up --build web
+docker compose up --build
 ```
 
-Si lo anterior no reconstruye porque el servicio `web` referencia `image:` en vez de `build:`, puedes construir y levantar el contenedor manualmente:
+3. Abre en el navegador:
 
-```
-docker build -t mini-proyecto-tareas:local .
-docker compose up -d db
-docker run --rm -p 8080:8080 --network mini-proyecto-tareas_default \
-  -e DB_HOST=db -e DB_NAME=tareas_db -e DB_USER=tareas_user -e DB_PASSWORD=tareas_pass \
-  mini-proyecto-tareas:local
-```
+- Aplicación: `http://localhost:8080`
+- Prometheus: `http://localhost:9090`
+- Grafana: `http://localhost:3000` (usuario `admin`, clave `admin`)
 
-(El nombre de la red puede variar; revísalo con `docker network ls` después de levantar `db`, normalmente es `<carpeta>_default`.)
+4. Para detener los servicios: `docker compose down` (agrega `-v` solo si quieres borrar también los datos persistidos).
 
-3. Abre el navegador en `http://localhost:8080`.
-4. Para detener los servicios: `docker compose down` (agrega `-v` solo si quieres borrar también los datos de la base de datos).
+No se requiere instalar Python, PostgreSQL ni ninguna otra dependencia de forma manual; Docker Compose se encarga de todo.
 
-### Opción 2 — Usando la imagen publicada en GHCR (recomendado)
-
-Cada vez que se integran cambios a `main`/`master` y las pruebas pasan, el pipeline de CD publica automáticamente una imagen lista para usar en GitHub Container Registry. No es necesario tener el código fuente ni construir nada:
-
-```
-docker pull ghcr.io/stevensgm/mini-proyecto-tareas:latest
-```
-
-Luego, con la base de datos levantada (puedes usar el `docker-compose.yml` del repo solo para el servicio `db`, o tu propio PostgreSQL), ejecuta:
-
-```
-docker run --rm -p 8080:8080 \
-  -e DB_HOST=db \
-  -e DB_NAME=tareas_db \
-  -e DB_USER=tareas_user \
-  -e DB_PASSWORD=tareas_pass \
-  --network mini-proyecto-tareas_default \
-  ghcr.io/stevensgm/mini-proyecto-tareas:latest
-```
-
-O, de forma más simple, usando directamente `docker compose` (el `docker-compose.yml` del repositorio ya referencia `ghcr.io/stevensgm/mini-proyecto-tareas:latest` para el servicio `web`, por lo que descarga la imagen en vez de construirla):
-
-```
-docker compose up
-```
-
-Abre el navegador en `http://localhost:8080`.
-
-No se requiere instalar Python ni ninguna otra dependencia en ninguna de las dos opciones; Docker (o Docker Compose) se encarga de todo.
+Adicionalmente, cada vez que se integran cambios a `main` y las pruebas pasan, el pipeline de CD publica de forma automática una imagen lista para usar en GitHub Container Registry (ver más abajo), que puede descargarse con `docker pull ghcr.io/stevensgm/mini-proyecto-tareas:latest` para usarla fuera de este flujo local.
 
 ## Pruebas automatizadas
 
@@ -163,10 +152,10 @@ python -m pytest -q
 
 Todas las pruebas sustituyen la conexión a PostgreSQL por una base de datos falsa en memoria (`tests/conftest.py`), por lo que no es necesario levantar Docker para ejecutarlas.
 
-La suite actual (22 pruebas) se organiza en tres categorías:
+La suite actual (23 pruebas) se organiza en tres categorías:
 
 - **Pruebas unitarias** (`tests/test_filtro_estado.py`, 8 pruebas): prueban la función pura `filtrar_tareas_por_estado` de forma aislada, sin depender de Flask ni de la base de datos (filtrado por cada estado válido, estado vacío/ausente/inválido, sin coincidencias, lista vacía).
-- **Pruebas de integración** (`tests/test_integracion.py`, 1 prueba): simulan un flujo completo a través de la aplicación Flask (crear → listar → editar → eliminar una tarea) usando el cliente de pruebas de Flask y la base de datos falsa.
+- **Pruebas de integración** (`tests/test_integracion.py`, 2 pruebas): simulan un flujo completo a través de la aplicación Flask (crear → listar → editar → eliminar una tarea) usando el cliente de pruebas de Flask y la base de datos falsa, y verifican que cada solicitud HTTP genera el log estructurado correspondiente.
 - **Pruebas de regresión del CRUD** (`tests/test_crud.py`, 13 pruebas): cubren las rutas existentes (crear, listar, editar, eliminar) y la validación de fecha límite (fecha de hoy válida, fecha futura válida, fecha pasada inválida, fecha vacía inválida, formato incorrecto inválido), garantizando que las nuevas funcionalidades no rompan el comportamiento previo del CRUD.
 
 ## Observabilidad: logs de la aplicación
@@ -188,6 +177,17 @@ Para consultar los logs sin seguimiento en tiempo real:
 ```powershell
 docker compose logs web
 ```
+
+## Observabilidad: métricas y dashboard (Prometheus + Grafana)
+
+La aplicación expone un endpoint `/metrics` (mediante `prometheus_client`) con dos métricas:
+
+- `http_requests_total`: contador de solicitudes HTTP, con etiquetas de método, ruta y código de respuesta.
+- `http_request_duration_seconds`: histograma de la duración de cada solicitud.
+
+Prometheus (`monitoring/prometheus/prometheus.yml`) scrapea ese endpoint cada 5 segundos y lo guarda como serie de tiempo; esto se puede verificar en `http://localhost:9090` en la pestaña **Targets**, donde el job `flask-app` debe aparecer en estado `UP`.
+
+Grafana se conecta a Prometheus como fuente de datos (`http://prometheus:9090` dentro de la red de Docker) y visualiza esas métricas en un dashboard en tiempo real, mostrando cuántas solicitudes recibe la aplicación y cuánto se demora en responder, lo que permite detectar comportamientos anómalos (tráfico inusual o tiempos de respuesta elevados) sin depender únicamente de los logs.
 
 ## Integración y Entrega Continua (CI/CD)
 
@@ -244,4 +244,10 @@ Ramas y Pull Requests del Segundo Parcial:
 - `feature/filtro-estado` — [PR #25](https://github.com/Stevensgm/mini-proyecto-tareas/pull/25): endpoint y lógica de filtro por estado, pruebas unitarias nuevas (`tests/test_filtro_estado.py`) y actualización de `tests/conftest.py` para reconocer las nuevas consultas SQL sin romper las pruebas existentes.
 - `feature/validacion-fecha-limite` — [PR #26](https://github.com/Stevensgm/mini-proyecto-tareas/pull/26): validación de fecha límite al crear/editar tareas, nuevas pruebas de regresión en `tests/test_crud.py`.
 
-Ambas ramas se integraron a `main` y la suite completa (22 pruebas) pasa sin regresiones sobre el estado combinado.
+Ramas y Pull Requests del Proyecto Final (DevSecOps y Observabilidad):
+- Gitleaks — [PR #28](https://github.com/Stevensgm/mini-proyecto-tareas/pull/28): workflow de detección de secretos expuestos.
+- `feature/trivy-security` — [PR #29](https://github.com/Stevensgm/mini-proyecto-tareas/pull/29): workflow de análisis de vulnerabilidades de la imagen Docker con Trivy, corrección de las vulnerabilidades encontradas en el `dockerfile` y documentación de un hallazgo residual aceptado en `.trivyignore`.
+- Logs estructurados de la aplicación: registro de inicio, solicitudes HTTP (con duración y código de respuesta) y errores de conexión a la base de datos.
+- `feature/monitoring-prometheus-grafana` — [PR #31](https://github.com/Stevensgm/mini-proyecto-tareas/pull/31): endpoint `/metrics`, configuración de Prometheus y Grafana en `docker-compose.yml`.
+
+Todas las ramas se integraron a `main` y la suite completa (23 pruebas) pasa sin regresiones sobre el estado combinado.
